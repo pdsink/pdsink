@@ -5,6 +5,7 @@
 #if defined(USE_FUSB302_RTOS_HAL_ESP32)
 
 #include "fusb302_rtos_hal_esp32.h"
+#include <freertos/task.h>
 
 #include "esp_idf_version.h"
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(4, 4, 0)
@@ -153,7 +154,7 @@ void Fusb302RtosHalEsp32::init_fusb_interrupt() {
     auto handler = [](void* arg) -> void {
         auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
         if (auto callback = self->event_cb.load()) {
-            callback(HAL_EVENT_TYPE::FUSB302_Interrupt, true);
+            callback(HAL_EVENT_TYPE::Interrupt, true);
         }
     };
 

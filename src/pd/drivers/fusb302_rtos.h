@@ -3,12 +3,12 @@
 #include "../pd_conf.h"
 
 #include <etl/atomic.h>
-#include <etl/delegate.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 #include "../data_objects.h"
 #include "fusb302_regs.h"
+#include "iexternal_tcpc_hal.h"
 #include "../idriver.h"
 #include "../utils/leapsync.h"
 #include "../timers.h"
@@ -18,28 +18,6 @@ namespace pd {
 class Port;
 
 namespace fusb302 {
-
-// HAL messages to TCPC
-enum class HAL_EVENT_TYPE {
-    Timer,
-    FUSB302_Interrupt
-};
-using hal_event_handler_t = etl::delegate<void(HAL_EVENT_TYPE, bool)>;
-
-// Interface to abstract hardware use.
-class IFusb302RtosHal {
-public:
-    virtual void setup() = 0;
-    virtual void set_event_handler(const hal_event_handler_t& handler) = 0;
-    virtual ITimer::TickSource get_tick_source() const = 0;
-    virtual void rearm(uint32_t deadline_ticks) = 0;
-
-    virtual bool read_reg(uint8_t i2c_addr, uint8_t reg, uint8_t& data) = 0;
-    virtual bool write_reg(uint8_t i2c_addr, uint8_t reg, uint8_t data) = 0;
-    virtual bool read_block(uint8_t i2c_addr, uint8_t reg, uint8_t *data, uint32_t size) = 0;
-    virtual bool write_block(uint8_t i2c_addr, uint8_t reg, const uint8_t *data, uint32_t size) = 0;
-    virtual bool is_interrupt_active() = 0;
-};
 
 // This class implements generic FUSB302B logic and relies on FreeRTOS
 // to make I2C calls synchronous.
@@ -51,7 +29,7 @@ class Fusb302Rtos : public IDriver {
     static constexpr uint32_t MSK_EXIT = (1u << 4);
 
 public:
-    Fusb302Rtos(Port& port, IFusb302RtosHal& hal)
+    Fusb302Rtos(Port& port, IExternalTcpcHal& hal)
         : port{port}, hal{hal}, tick_source{hal.get_tick_source()} {
         timers.set_tick_source(tick_source);
     };
@@ -149,7 +127,7 @@ protected:
 
     uint8_t i2c_addr{ChipAddress::FUSB302B};
     Port& port;
-    IFusb302RtosHal& hal;
+    IExternalTcpcHal& hal;
     TickSource tick_source;
     etl::atomic<bool> started{false};
     TaskHandle_t xWaitingTaskHandle{nullptr};

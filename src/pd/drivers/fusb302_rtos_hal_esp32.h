@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fusb302_rtos.h"
+#include "iexternal_tcpc_hal.h"
 
 #include <etl/atomic.h>
 #include <driver/gpio.h>
@@ -24,7 +24,7 @@ namespace pd {
 
 namespace fusb302 {
 
-class Fusb302RtosHalEsp32 : public IFusb302RtosHal {
+class Fusb302RtosHalEsp32 : public IExternalTcpcHal {
 public:
     void set_event_handler(const hal_event_handler_t& handler) override { event_cb.store(handler); }
     void setup() override;

@@ -903,7 +903,7 @@ void Fusb302Rtos::on_hal_event(HAL_EVENT_TYPE event, bool from_isr) {
         case HAL_EVENT_TYPE::Timer:
             kick_task(MSK_TIMER, from_isr);
             break;
-        case HAL_EVENT_TYPE::FUSB302_Interrupt:
+        case HAL_EVENT_TYPE::Interrupt:
             kick_task(MSK_PD_INTERRUPT, from_isr);
             break;
         default:
