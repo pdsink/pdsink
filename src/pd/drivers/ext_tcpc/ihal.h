@@ -28,7 +28,7 @@ public:
     virtual uint32_t thread_wait_event(bool only_existing = false) = 0;
     virtual void sleep_ms(uint32_t duration_ms) = 0;
 
-    virtual void setup() = 0;
+    virtual void init() = 0;
     virtual ITimer::TickSource get_tick_source() const = 0;
     virtual void rearm(uint32_t deadline_ticks) = 0;
 

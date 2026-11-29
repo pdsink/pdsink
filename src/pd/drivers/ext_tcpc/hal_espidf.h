@@ -33,7 +33,7 @@ public:
     uint32_t thread_wait_event(bool only_existing = false) override;
     void sleep_ms(uint32_t duration_ms) override;
 
-    void setup() override;
+    void init() override;
     ITimer::TickSource get_tick_source() const override;
     void rearm(uint32_t deadline_ticks) override;
     bool is_interrupt_active() override;
@@ -72,7 +72,7 @@ protected:
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     gptimer_handle_t timer_handle{nullptr};
 #endif
-    bool started{false};
+    bool initialized{false};
     bool i2c_initialized{false};
 
     uint32_t get_ticks() const;

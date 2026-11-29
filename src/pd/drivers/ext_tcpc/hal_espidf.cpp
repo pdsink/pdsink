@@ -242,21 +242,21 @@ void HalEspIdf::init_interrupt() {
     ESP_ERROR_CHECK(gpio_isr_handler_add(int_io_pin, handler, this));
 }
 
-void HalEspIdf::setup() {
-    DRV_LOGI("HalEspIdf: Starting HAL");
-    if (started) { return; }
-    started = true;
+void HalEspIdf::init() {
+    DRV_LOGI("HalEspIdf: Initializing HAL");
+    if (initialized) { return; }
+    initialized = true;
 
     init_i2c();
     init_timer();
     init_interrupt();
 
-    DRV_LOGI("HalEspIdf: HAL started");
+    DRV_LOGI("HalEspIdf: HAL initialized");
 }
 
 // This will not be actually used, object expected to be static.
 HalEspIdf::~HalEspIdf() {
-    if (started) {
+    if (initialized) {
 #if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
         xTimerDelete(timer_handle, portMAX_DELAY);
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
@@ -283,13 +283,13 @@ uint32_t HalEspIdf::get_ticks() const {
     TickType_t ticks = xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount();
     return static_cast<uint32_t>(ticks);
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
-    if (!started) { return 0; }
+    if (!initialized) { return 0; }
 
     uint64_t raw = 0;
     ESP_ERROR_CHECK(gptimer_get_raw_count(timer_handle, &raw));
     return static_cast<uint32_t>(raw);
 #else
-    if (!started) { return 0; }
+    if (!initialized) { return 0; }
 
     uint64_t raw = 0;
     ESP_ERROR_CHECK(timer_get_counter_value(TIMER_GROUP_0, TIMER_0, &raw));
@@ -320,7 +320,7 @@ void HalEspIdf::rearm(uint32_t deadline_ticks) {
     }
     (void)result;
 #else
-    configASSERT(started);
+    configASSERT(initialized);
 
     uint64_t raw = 0;
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)

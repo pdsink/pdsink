@@ -822,7 +822,7 @@ void Fusb302::task() {
 bool Fusb302::start() {
     if (started.load()) { return true; }
 
-    hal.setup();
+    hal.init();
     if (!fusb_setup()) { return false; }
 
     if (!hal.thread_start(
