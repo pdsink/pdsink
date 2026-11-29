@@ -3,8 +3,6 @@
 #include "../pd_conf.h"
 
 #include <etl/atomic.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
 
 #include "../data_objects.h"
 #include "fusb302_regs.h"
@@ -19,23 +17,21 @@ class Port;
 
 namespace fusb302 {
 
-// This class implements generic FUSB302B logic and relies on FreeRTOS
-// to make I2C calls synchronous.
+// This class implements generic FUSB302B logic.
 class Fusb302Rtos : public IDriver {
-    static constexpr uint32_t MSK_PD_INTERRUPT = (1u << 0);
-    static constexpr uint32_t MSK_TIMER = (1u << 1);
-    static constexpr uint32_t MSK_API_CALL = (1u << 2);
-    static constexpr uint32_t MSK_WAKEUP = (1u << 3);
-    static constexpr uint32_t MSK_EXIT = (1u << 4);
+    static constexpr uint32_t EV_INTERRUPT = ext_tcpc::events::MSK_PD_INTERRUPT;
+    static constexpr uint32_t EV_TIMER = ext_tcpc::events::MSK_TIMER;
+    static constexpr uint32_t EV_EXIT = ext_tcpc::events::MSK_EXIT;
+    static constexpr uint32_t EV_API_CALL = ext_tcpc::events::MSK_CUSTOM1;
+    static constexpr uint32_t EV_WAKEUP = ext_tcpc::events::MSK_CUSTOM2;
 
 public:
-    Fusb302Rtos(Port& port, IExternalTcpcHal& hal)
+    Fusb302Rtos(Port& port, ext_tcpc::IHal& hal)
         : port{port}, hal{hal}, tick_source{hal.get_tick_source()} {
         timers.set_tick_source(tick_source);
     };
 
-    // Prohibit copy/move because the class manages FreeRTOS tasks,
-    // hardware resources, and contains callback references.
+    // Prohibit copy/move because callbacks reference this object.
     Fusb302Rtos(const Fusb302Rtos&) = delete;
     Fusb302Rtos& operator=(const Fusb302Rtos&) = delete;
     Fusb302Rtos(Fusb302Rtos&&) = delete;
@@ -43,7 +39,7 @@ public:
 
     bool start() override;
     void stop() override;
-    void wakeup() override { kick_task(MSK_WAKEUP); };
+    void wakeup() override { hal.thread_send_event(EV_WAKEUP); };
 
 
     //
@@ -57,14 +53,14 @@ public:
 
     void req_set_polarity(TCPC_POLARITY active_cc) override {
         sync_set_polarity.enqueue(active_cc);
-        kick_task(MSK_API_CALL);
+        hal.thread_send_event(EV_API_CALL);
     };
     bool is_set_polarity_done() override { return sync_set_polarity.is_idle(); };
     auto get_polarity() const -> TCPC_POLARITY override { return polarity.load(); };
 
     void req_rx_enable(bool enable) override {
         sync_rx_enable.enqueue(enable);
-        kick_task(MSK_API_CALL);
+        hal.thread_send_event(EV_API_CALL);
     };
     bool is_rx_enable_done() override { return sync_rx_enable.is_idle(); };
 
@@ -76,14 +72,14 @@ public:
 
     void req_set_bist(TCPC_BIST_MODE mode) override {
         sync_set_bist.enqueue(mode);
-        kick_task(MSK_API_CALL);
+        hal.thread_send_event(EV_API_CALL);
     };
     bool is_set_bist_done() override { return sync_set_bist.is_idle(); };
     auto get_bist_mode() const -> TCPC_BIST_MODE override { return bist_mode.load(); };
 
     void req_hr_send() override {
         sync_hr_send.enqueue();
-        kick_task(MSK_API_CALL);
+        hal.thread_send_event(EV_API_CALL);
     };
     bool is_hr_send_done() const override { return sync_hr_send.is_idle(); };
 
@@ -99,9 +95,6 @@ protected:
     void task();
     void handle_interrupt();
     void handle_tcpc_calls();
-
-    void on_hal_event(HAL_EVENT_TYPE event, bool from_isr);
-    void kick_task(uint32_t event_mask, bool from_isr = false);
 
     bool fusb_setup();
     bool fusb_set_global_interrupts(bool enable);
@@ -127,10 +120,9 @@ protected:
 
     uint8_t i2c_addr{ChipAddress::FUSB302B};
     Port& port;
-    IExternalTcpcHal& hal;
+    ext_tcpc::IHal& hal;
     TickSource tick_source;
     etl::atomic<bool> started{false};
-    TaskHandle_t xWaitingTaskHandle{nullptr};
 
     // The worker fills this buffer; synchronous port callbacks consume it.
     PD_CHUNK rx_buffer{};
@@ -222,9 +214,6 @@ protected:
     static constexpr PD_TIMEOUT::Type HR_SEND_TIMEOUT{DriverTimer::HR_SEND_TIMER, PD_US_TO_TICKS(5000)}; // tHardResetComplete: 4-5 ms
     Timers<DriverTimer::COUNT> timers;
 
-    // Override in an inherited class if needed.
-    uint32_t task_stack_size_bytes{1024*4}; // 4K
-    uint32_t task_priority{10};
 };
 
 } // namespace fusb302

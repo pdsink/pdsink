@@ -9,19 +9,18 @@
 #include "logger.hpp"
 #include "blinker.hpp"
 
-class Driver : public pd::fusb302::Fusb302Rtos {
+class Hal : public pd::fusb302::Fusb302RtosHalEsp32 {
 public:
-    Driver(pd::Port& port, pd::fusb302::Fusb302RtosHalEsp32& hal) : Fusb302Rtos(port, hal) {
-        // Example of overriding default settings. You can do the same
-        // for the HAL class to reassign IO pins and so on.
+    Hal() {
+        // Override task settings; IO pins can be changed here as well.
         task_stack_size_bytes = 1024 * 6;
         task_priority = 7;
     }
 };
 
 pd::Port port;
-pd::fusb302::Fusb302RtosHalEsp32 fusb302_hal;
-Driver driver(port, fusb302_hal);
+Hal fusb302_hal;
+pd::fusb302::Fusb302Rtos driver(port, fusb302_hal);
 
 pd::Task task(port);
 AppDPM dpm(port);

@@ -102,8 +102,7 @@ bool Fusb302Rtos::fusb_setup() {
     DRV_RET_FALSE_ON_ERROR(fusb_set_global_interrupts(false));
 
     // Sync VBUSOK
-    auto delay = pdMS_TO_TICKS(2);
-    vTaskDelay(delay ? delay : 1); // instead of 250 us
+    hal.sleep_ms(2); // instead of 250 us
     Status0 status0;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Status0::reg, status0.raw_value));
     vbus_ok.store(static_cast<bool>(status0.VBUSOK));
@@ -657,7 +656,7 @@ void Fusb302Rtos::handle_interrupt() {
 }
 
 void Fusb302Rtos::rearm(uint32_t deadline_ticks) {
-    // No kick_task() is needed with synchronous PD processing in this task.
+    // No notification is needed with synchronous PD processing in this task.
     // Splitting PD processing across tasks or calling the PD loop from another
     // context is currently considered a design error and is not supported.
     // Revisit the notification logic if a concrete use case justifies such a design.
@@ -744,12 +743,12 @@ void Fusb302Rtos::task() {
     uint32_t event_mask{0};
 
     while (true) {
-        xTaskNotifyWait(0, UINT32_MAX, &event_mask, portMAX_DELAY);
+        event_mask = hal.thread_wait_event();
 
         for (;;) {
-            if (event_mask & MSK_EXIT) { break; }
+            if (event_mask & EV_EXIT) { break; }
 
-            if (event_mask & MSK_TIMER) {
+            if (event_mask & EV_TIMER) {
                 timers.cleanup();
                 has_deferred_timer = true;
             }
@@ -757,7 +756,7 @@ void Fusb302Rtos::task() {
             // Always check interrupt level to avoid deadlock.
             handle_interrupt();
 
-            if (event_mask & MSK_API_CALL) {
+            if (event_mask & EV_API_CALL) {
                 DRV_LOGI("Handle API call");
                 handle_tcpc_calls();
             }
@@ -773,17 +772,17 @@ void Fusb302Rtos::task() {
                 has_deferred_wakeup = true;
             }
 
-            if (event_mask & MSK_WAKEUP) {
+            if (event_mask & EV_WAKEUP) {
                 has_deferred_wakeup = true;
             }
 
-            BaseType_t notified = xTaskNotifyWait(0, UINT32_MAX, &event_mask, 0);
-            if (notified == pdFALSE) { break; }
+            event_mask = hal.thread_wait_event(true);
+            if (!event_mask) { break; }
 
             DRV_LOGI("Fusb302Rtos task: New event detected, repeat processing...");
         }
 
-        if (event_mask & MSK_EXIT) { break; }
+        if (event_mask & EV_EXIT) { break; }
 
         if (has_deferred_wakeup) {
             has_deferred_wakeup = false;
@@ -803,7 +802,6 @@ void Fusb302Rtos::task() {
         }
     }
 
-    hal.set_event_handler({});
     DRV_LOG_ON_ERROR(fusb_setup());
 
     sync_fetch_cc.reset();
@@ -816,35 +814,7 @@ void Fusb302Rtos::task() {
     has_deferred_wakeup = false;
     has_deferred_timer = false;
 
-    xWaitingTaskHandle = nullptr;
     started.store(false);
-    vTaskDelete(nullptr);
-}
-
-void Fusb302Rtos::kick_task(uint32_t event_mask, bool from_isr) {
-    if (!started.load()) { return; }
-    if (!xWaitingTaskHandle) {
-        DRV_LOGE("Driver task handle is null, can't notify");
-        return;
-    }
-
-    if (from_isr) {
-        auto woken = pdFALSE;
-        xTaskNotifyFromISR(xWaitingTaskHandle, event_mask, eSetBits, &woken);
-
-#if defined(ESP_PLATFORM)  /* ESP-IDF */
-        if (woken) { portYIELD_FROM_ISR(); }
-#elif defined(portYIELD_FROM_ISR)
-        portYIELD_FROM_ISR(woken);
-#elif defined(portEND_SWITCHING_ISR)
-        portEND_SWITCHING_ISR(woken);
-#else
-        (void)woken; /* no-op */
-#endif
-
-    } else {
-        xTaskNotify(xWaitingTaskHandle, event_mask, eSetBits);
-    }
 }
 
 bool Fusb302Rtos::start() {
@@ -853,33 +823,16 @@ bool Fusb302Rtos::start() {
     hal.setup();
     if (!fusb_setup()) { return false; }
 
-    auto result = xTaskCreate(
-        [](void* params) {
-            static_cast<Fusb302Rtos*>(params)->task();
-        },
-        "Fusb302Rtos",
-        task_stack_size_bytes / sizeof(StackType_t),
-        this,
-        task_priority,
-        &xWaitingTaskHandle
-    );
-
-    if (result != pdPASS) {
+    if (!hal.thread_start(
+        etl::delegate<void()>::create<Fusb302Rtos, &Fusb302Rtos::task>(*this)
+    )) {
         DRV_LOGE("Failed to create Fusb302Rtos task");
         return false;
     }
 
-    hal.set_event_handler(
-        hal_event_handler_t::create<Fusb302Rtos, &Fusb302Rtos::on_hal_event>(*this)
-    );
-
-    // IRQ can fire before this call returns; keep started false until it succeeds.
     if (!fusb_set_global_interrupts(true)) {
         DRV_LOGE("Failed to enable FUSB302 interrupts");
-        hal.set_event_handler({});
-        DRV_LOG_ON_ERROR(fusb_set_global_interrupts(false));
-        vTaskDelete(xWaitingTaskHandle);
-        xWaitingTaskHandle = nullptr;
+        hal.thread_stop();
         return false;
     }
 
@@ -891,25 +844,7 @@ bool Fusb302Rtos::start() {
 void Fusb302Rtos::stop() {
     if (!started.load()) { return; }
 
-    kick_task(MSK_EXIT);
-    auto delay = pdMS_TO_TICKS(10);
-    while (started.load()) {
-        vTaskDelay(delay ? delay : 1);
-    }
-}
-
-void Fusb302Rtos::on_hal_event(HAL_EVENT_TYPE event, bool from_isr) {
-    switch (event) {
-        case HAL_EVENT_TYPE::Timer:
-            kick_task(MSK_TIMER, from_isr);
-            break;
-        case HAL_EVENT_TYPE::Interrupt:
-            kick_task(MSK_PD_INTERRUPT, from_isr);
-            break;
-        default:
-            DRV_LOGE("Unknown HAL event");
-            break;
-    }
+    hal.thread_stop();
 }
 
 //
@@ -921,12 +856,12 @@ void Fusb302Rtos::req_fetch_cc(TCPC_CC_REQ selector) {
         DRV_LOGE("Unsupported CC selector: {}", static_cast<int>(selector));
         // Complete unsupported requests without changing the CC cache.
         sync_fetch_cc.reset();
-        kick_task(MSK_WAKEUP);
+        hal.thread_send_event(EV_WAKEUP);
         return;
     }
 
     sync_fetch_cc.enqueue(selector);
-    kick_task(MSK_API_CALL);
+    hal.thread_send_event(EV_API_CALL);
 }
 
 auto Fusb302Rtos::get_cc(TCPC_CC_GET selector) const -> TCPC_CC_LEVEL::Type {
@@ -958,7 +893,7 @@ void Fusb302Rtos::req_transmit() {
     port.tcpc_tx_status.store(TCPC_TRANSMIT_STATUS::UNSET);
     enqueued_tx_chunk = port.tx_chunk;
     port.tcpc_tx_status.store(TCPC_TRANSMIT_STATUS::ENQUEUED);
-    kick_task(MSK_API_CALL);
+    hal.thread_send_event(EV_API_CALL);
 }
 
 bool Fusb302Rtos::check_vbus(TCPC_VBUS_LEVEL level) {
@@ -984,7 +919,7 @@ auto Fusb302Rtos::fetch_rx() -> FETCH_RX_STATUS {
         return FETCH_RX_STATUS::EMPTY;
     }
     rx_fetch_pending.store(true);
-    kick_task(MSK_API_CALL);
+    hal.thread_send_event(EV_API_CALL);
     return FETCH_RX_STATUS::IN_PROGRESS;
 }
 
@@ -1151,7 +1086,7 @@ bool Fusb302Rtos::TxController::is_line_still_quiet() {
     // Activity may have started and ended during the load or status read.
     // On a quiet line, no enabled interrupt is expected to fire.
     if (driver.hal.is_interrupt_active()) {
-        driver.kick_task(MSK_PD_INTERRUPT);
+        driver.hal.thread_send_event(EV_INTERRUPT);
         return false;
     }
     return true;

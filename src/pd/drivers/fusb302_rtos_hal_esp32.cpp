@@ -29,6 +29,89 @@ namespace fusb302 {
 Fusb302RtosHalEsp32::Fusb302RtosHalEsp32() {
 }
 
+bool Fusb302RtosHalEsp32::thread_start(const etl::delegate<void()>& entry) {
+    if (thread_started.load()) {
+        DRV_LOGE("PD thread already started");
+        return false;
+    }
+    if (!entry) {
+        DRV_LOGE("No PD thread function provided");
+        return false;
+    }
+
+    thread_entry = entry;
+    thread_started.store(true);
+
+    const auto result = xTaskCreate(
+        [](void* params) {
+            auto* self = static_cast<Fusb302RtosHalEsp32*>(params);
+            const auto entry = self->thread_entry;
+            entry();
+            self->thread_started.store(false);
+            vTaskDelete(nullptr);
+        },
+        "Fusb302Rtos",
+        task_stack_size_bytes / sizeof(StackType_t),
+        this,
+        task_priority,
+        &xWaitingTaskHandle
+    );
+
+    if (result != pdPASS) {
+        DRV_LOGE("Failed to create PD thread");
+        xWaitingTaskHandle = nullptr;
+        thread_started.store(false);
+        thread_entry = {};
+        return false;
+    }
+
+    return true;
+}
+
+void Fusb302RtosHalEsp32::thread_stop() {
+    if (!thread_started.load()) { return; }
+
+    thread_send_event(ext_tcpc::events::MSK_EXIT);
+    while (thread_started.load()) {
+        sleep_ms(10);
+    }
+
+    xWaitingTaskHandle = nullptr;
+    thread_entry = {};
+}
+
+void Fusb302RtosHalEsp32::thread_send_event(uint32_t event_mask) {
+    if (!thread_started.load()) { return; }
+    if (xWaitingTaskHandle == nullptr) {
+        DRV_LOGE("Driver task handle is null, can't notify");
+        return;
+    }
+
+    if (xPortInIsrContext()) {
+        auto woken = pdFALSE;
+        xTaskNotifyFromISR(xWaitingTaskHandle, event_mask, eSetBits, &woken);
+        if (woken) { portYIELD_FROM_ISR(); }
+    } else {
+        xTaskNotify(xWaitingTaskHandle, event_mask, eSetBits);
+    }
+}
+
+uint32_t Fusb302RtosHalEsp32::thread_wait_event(bool only_existing) {
+    uint32_t event_mask{0};
+    xTaskNotifyWait(
+        0,
+        UINT32_MAX,
+        &event_mask,
+        only_existing ? 0 : portMAX_DELAY
+    );
+    return event_mask;
+}
+
+void Fusb302RtosHalEsp32::sleep_ms(uint32_t duration_ms) {
+    const auto delay = pdMS_TO_TICKS(duration_ms);
+    vTaskDelay(delay ? delay : 1);
+}
+
 #if _PD_HAL_USE_RTOS_TICKS
 static_assert(configTICK_RATE_HZ == 1000,
               "1 ms PD timer ticks require a 1000 Hz FreeRTOS tick rate");
@@ -72,9 +155,7 @@ void Fusb302RtosHalEsp32::init_timer() {
         this,
         [](TimerHandle_t timer) {
             auto* self = static_cast<Fusb302RtosHalEsp32*>(pvTimerGetTimerID(timer));
-            if (auto callback = self->event_cb.load()) {
-                callback(HAL_EVENT_TYPE::Timer, false);
-            }
+            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
         }
     );
     configASSERT(timer_handle != nullptr);
@@ -94,9 +175,7 @@ void Fusb302RtosHalEsp32::init_timer() {
     gptimer_event_callbacks_t callbacks = {
         .on_alarm = [](gptimer_handle_t, const gptimer_alarm_event_data_t*, void* arg) {
             auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-            if (auto callback = self->event_cb.load()) {
-                callback(HAL_EVENT_TYPE::Timer, true);
-            }
+            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
             return false;
         },
     };
@@ -129,9 +208,7 @@ void Fusb302RtosHalEsp32::init_timer() {
         TIMER_0,
         [](void* arg) {
             auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-            if (auto callback = self->event_cb.load()) {
-                callback(HAL_EVENT_TYPE::Timer, true);
-            }
+            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
             return false;
         },
         this,
@@ -153,9 +230,7 @@ void Fusb302RtosHalEsp32::init_fusb_interrupt() {
 
     auto handler = [](void* arg) -> void {
         auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-        if (auto callback = self->event_cb.load()) {
-            callback(HAL_EVENT_TYPE::Interrupt, true);
-        }
+        self->thread_send_event(ext_tcpc::events::MSK_PD_INTERRUPT);
     };
 
     esp_err_t err = gpio_install_isr_service(0);
@@ -275,9 +350,7 @@ void Fusb302RtosHalEsp32::rearm(uint32_t deadline_ticks) {
 #endif
 
     if (static_cast<int32_t>(deadline_ticks - get_ticks()) <= 0) {
-        if (auto callback = event_cb.load()) {
-            callback(HAL_EVENT_TYPE::Timer, false);
-        }
+        thread_send_event(ext_tcpc::events::MSK_TIMER);
     }
 }
 

@@ -7,6 +7,7 @@
 #include <esp_idf_version.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #define _PD_HAL_USE_RTOS_TICKS (PD_TIMER_TICK_US == 1000)
 
@@ -24,9 +25,14 @@ namespace pd {
 
 namespace fusb302 {
 
-class Fusb302RtosHalEsp32 : public IExternalTcpcHal {
+class Fusb302RtosHalEsp32 : public ext_tcpc::IHal {
 public:
-    void set_event_handler(const hal_event_handler_t& handler) override { event_cb.store(handler); }
+    bool thread_start(const etl::delegate<void()>& thread_entry) override;
+    void thread_stop() override;
+    void thread_send_event(uint32_t event_mask) override;
+    uint32_t thread_wait_event(bool only_existing = false) override;
+    void sleep_ms(uint32_t duration_ms) override;
+
     void setup() override;
     ITimer::TickSource get_tick_source() const override;
     void rearm(uint32_t deadline_ticks) override;
@@ -51,13 +57,16 @@ public:
     Fusb302RtosHalEsp32();
 
 protected:
+    // Override in an inherited class if needed.
+    uint32_t task_stack_size_bytes{1024*4}; // 4K
+    uint32_t task_priority{10};
+
     gpio_num_t sda_io_pin{GPIO_NUM_5};
     gpio_num_t scl_io_pin{GPIO_NUM_6};
     gpio_num_t int_io_pin{GPIO_NUM_7};
     i2c_port_t i2c_num{I2C_NUM_0};
     uint32_t i2c_freq{400000}; // 400kHz
 
-    etl::atomic<hal_event_handler_t> event_cb{hal_event_handler_t{}};
 #if _PD_HAL_USE_RTOS_TICKS
     TimerHandle_t timer_handle{nullptr};
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
@@ -69,6 +78,11 @@ protected:
     uint32_t get_ticks() const;
     virtual void init_timer();
     virtual void init_fusb_interrupt();
+
+private:
+    etl::delegate<void()> thread_entry{};
+    etl::atomic<bool> thread_started{false};
+    TaskHandle_t xWaitingTaskHandle{nullptr};
 };
 
 } // namespace fusb302
