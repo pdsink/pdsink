@@ -50,7 +50,7 @@ and aims to improve adoption in modern embedded projects.
 
 See the [docs](./docs) and [examples](./examples).
 
-- Current reference path: `examples/fusb302_rtos_esp32c3_arduino` (FreeRTOS,
+- Current reference path: `examples/fusb302_esp32c3` (FreeRTOS,
   ESP32-C3, FUSB302).
 - For a complex real-world scenario, see the heater-related classes in the
   [Reflow Micro Table](https://github.com/puzrin/reflow_micro/tree/master/firmware/src/heater)

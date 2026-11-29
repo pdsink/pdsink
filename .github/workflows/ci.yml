@@ -17,13 +17,13 @@ jobs:
           - name: Execute tests
             command: platformio test --environment native
           - name: Check examples build from root (arduino)
-            command: platformio run --environment example-fusb302_rtos_esp32c3_arduino
+            command: platformio run --environment example-fusb302_esp32c3_arduino
           - name: Check examples build from root (espidf)
-            command: platformio run --environment example-fusb302_rtos_esp32c3_espidf
+            command: platformio run --environment example-fusb302_esp32c3_espidf
           - name: Check standalone example build (arduino)
-            command: platformio run --project-dir examples/fusb302_rtos_esp32c3_arduino --environment example-fusb302_rtos_esp32c3_arduino
+            command: platformio run --project-dir examples/fusb302_esp32c3 --environment example-fusb302_esp32c3_arduino
           - name: Check standalone example build (espidf)
-            command: platformio run --project-dir examples/fusb302_rtos_esp32c3_arduino --environment example-fusb302_rtos_esp32c3_espidf
+            command: platformio run --project-dir examples/fusb302_esp32c3 --environment example-fusb302_esp32c3_espidf
 
     steps:
       - uses: actions/checkout@v7
@@ -35,7 +35,7 @@ jobs:
             ~/.platformio/platforms
             ~/.platformio/packages
             .cache
-            examples/fusb302_rtos_esp32c3_arduino/.cache
+            examples/fusb302_esp32c3/.cache
           key: ${{ runner.os }}-pio-${{ matrix.name }}-${{ hashFiles('**/platformio.ini') }}
 
       - uses: actions/setup-python@v7
