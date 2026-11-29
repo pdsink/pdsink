@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+- Added start/stop control through `Port`; the driver can now be selected
+  at runtime.
+- Simplified module constructor arguments (only `Port` is now required).
 - Driver: Refactored the API for new and future needs.
-- Timers: Switched to microsecond resolution.
+- Driver: Moved external TCPC drivers to `ext_tcpc`.
+- HAL: Added an RTOS abstraction layer and moved all related driver code into it.
+- Timers: Switched from microseconds to configurable ticks (50 us by default)
+  to work better with 16-bit MCU timers.
 - TC: Added support for hardware polarity detection.
 - PE: Added support for `Get_Sink_Cap_Extended`.
 - PE: Updated the `Revision` message info to USB PD 3.2 v1.2.
@@ -14,7 +20,7 @@
   and Soft Reset.
 - PE: Omit APDOs from Sink Capabilities sent to PD 2.0 sources.
 - PE: Moved the start of the EPR entry timer from queuing the request to
-- receiving GoodCRC.
+  receiving GoodCRC.
 - PE: Send a Soft Reset when EPR mode entry fails.
 - PE: Send a Hard Reset if the source rejects the first `EPR_Request`.
 - PE: Corrected the BIST Carrier Mode duration from 300 ms to 45 ms.
@@ -39,6 +45,7 @@
 - FUSB302: Add extra silence checks before TX to minimize the collision window.
 - Reduced the flash footprint of state machines and logging.
 - Simplified jetlog setup to a single `PD_JETLOG_FN` macro.
+- Tests: Added a subset of USB PD CTS tests for the stack core.
 
 
 ## 0.1.2 - 2026-09-08
