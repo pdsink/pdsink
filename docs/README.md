@@ -59,17 +59,15 @@ build_flags =
 
 ### Drivers
 
-The most common cases are:
+To change IO pins, task stack size or priority in the ESP-IDF HAL, derive from
+`pd::ext_tcpc::HalEspIdf` and set the properties in its constructor, as shown
+in the example.
 
-- IO pin changes
-- Task stack & priority changes (for RTOS-based drivers)
+For another platform or RTOS, implement `pd::ext_tcpc::IHal`. External TCPC
+drivers use this interface for I/O, timers and thread operations.
 
-You can handle these cases through class inheritance and by updating
-constructor properties.
-
-You do not have to use the built-in drivers as they are. You can clone and
-tweak them, or write your own to support different hardware or RTOS.
-Contributions are welcome.
+You can adapt the built-in drivers or write your own to support other
+controllers. Contributions are welcome.
 
 ### Device Policy Manager
 
@@ -115,8 +113,8 @@ You may wish to decouple events from interrupts in several cases:
 In this case, override `Task.set_event()` and `Task.dispatch()` to suit your
 needs.
 
-Note: This is not required if the driver already has an RTOS task inside
-(for example, FUSB302).
+With FUSB302 and `HalEspIdf`, IRQ and timer events reach the PD stack from
+the thread managed by the HAL. No additional dispatching is needed.
 
 ## Debugging
 

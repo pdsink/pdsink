@@ -1,10 +1,10 @@
-#include "../pd_conf.h"
-#include "../pd_log.h"
+#include "../../pd_conf.h"
+#include "../../pd_log.h"
 #include <etl/algorithm.h>
 
-#if defined(USE_FUSB302_RTOS_HAL_ESP32)
+#if defined(PD_USE_EXT_TCPC_HAL_ESPIDF)
 
-#include "fusb302_rtos_hal_esp32.h"
+#include "hal_espidf.h"
 #include <freertos/task.h>
 
 #include "esp_idf_version.h"
@@ -12,7 +12,7 @@
 #error "ESP‑IDF ≥ 4.4.0 required"
 #endif
 
-#if !_PD_HAL_USE_RTOS_TICKS
+#if !_PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
 #include <soc/soc_caps.h>
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 #include <driver/gptimer.h>
@@ -24,12 +24,12 @@
 
 namespace pd {
 
-namespace fusb302 {
+namespace ext_tcpc {
 
-Fusb302RtosHalEsp32::Fusb302RtosHalEsp32() {
+HalEspIdf::HalEspIdf() {
 }
 
-bool Fusb302RtosHalEsp32::thread_start(const etl::delegate<void()>& entry) {
+bool HalEspIdf::thread_start(const etl::delegate<void()>& entry) {
     if (thread_started.load()) {
         DRV_LOGE("PD thread already started");
         return false;
@@ -44,13 +44,13 @@ bool Fusb302RtosHalEsp32::thread_start(const etl::delegate<void()>& entry) {
 
     const auto result = xTaskCreate(
         [](void* params) {
-            auto* self = static_cast<Fusb302RtosHalEsp32*>(params);
+            auto* self = static_cast<HalEspIdf*>(params);
             const auto entry = self->thread_entry;
             entry();
             self->thread_started.store(false);
             vTaskDelete(nullptr);
         },
-        "Fusb302Rtos",
+        "ExtTcpc",
         task_stack_size_bytes / sizeof(StackType_t),
         this,
         task_priority,
@@ -68,10 +68,10 @@ bool Fusb302RtosHalEsp32::thread_start(const etl::delegate<void()>& entry) {
     return true;
 }
 
-void Fusb302RtosHalEsp32::thread_stop() {
+void HalEspIdf::thread_stop() {
     if (!thread_started.load()) { return; }
 
-    thread_send_event(ext_tcpc::events::MSK_EXIT);
+    thread_send_event(events::MSK_EXIT);
     while (thread_started.load()) {
         sleep_ms(10);
     }
@@ -80,7 +80,7 @@ void Fusb302RtosHalEsp32::thread_stop() {
     thread_entry = {};
 }
 
-void Fusb302RtosHalEsp32::thread_send_event(uint32_t event_mask) {
+void HalEspIdf::thread_send_event(uint32_t event_mask) {
     if (!thread_started.load()) { return; }
     if (xWaitingTaskHandle == nullptr) {
         DRV_LOGE("Driver task handle is null, can't notify");
@@ -96,7 +96,7 @@ void Fusb302RtosHalEsp32::thread_send_event(uint32_t event_mask) {
     }
 }
 
-uint32_t Fusb302RtosHalEsp32::thread_wait_event(bool only_existing) {
+uint32_t HalEspIdf::thread_wait_event(bool only_existing) {
     uint32_t event_mask{0};
     xTaskNotifyWait(
         0,
@@ -107,12 +107,12 @@ uint32_t Fusb302RtosHalEsp32::thread_wait_event(bool only_existing) {
     return event_mask;
 }
 
-void Fusb302RtosHalEsp32::sleep_ms(uint32_t duration_ms) {
+void HalEspIdf::sleep_ms(uint32_t duration_ms) {
     const auto delay = pdMS_TO_TICKS(duration_ms);
     vTaskDelay(delay ? delay : 1);
 }
 
-#if _PD_HAL_USE_RTOS_TICKS
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
 static_assert(configTICK_RATE_HZ == 1000,
               "1 ms PD timer ticks require a 1000 Hz FreeRTOS tick rate");
 #else
@@ -121,7 +121,7 @@ static_assert(1000000 % PD_TIMER_TICK_US == 0,
 static constexpr uint32_t TIMER_RESOLUTION_HZ = 1000000 / PD_TIMER_TICK_US;
 #endif
 
-void Fusb302RtosHalEsp32::init_i2c() {
+void HalEspIdf::init_i2c() {
     if (i2c_initialized) { return; }
     i2c_initialized = true;
 
@@ -146,16 +146,16 @@ void Fusb302RtosHalEsp32::init_i2c() {
     ESP_ERROR_CHECK(i2c_filter_enable(i2c_num, 7));
 }
 
-void Fusb302RtosHalEsp32::init_timer() {
-#if _PD_HAL_USE_RTOS_TICKS
+void HalEspIdf::init_timer() {
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
     timer_handle = xTimerCreate(
-        "Fusb302Timer",
+        "ExtTcpcTimer",
         1,
         pdFALSE,
         this,
         [](TimerHandle_t timer) {
-            auto* self = static_cast<Fusb302RtosHalEsp32*>(pvTimerGetTimerID(timer));
-            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
+            auto* self = static_cast<HalEspIdf*>(pvTimerGetTimerID(timer));
+            self->thread_send_event(events::MSK_TIMER);
         }
     );
     configASSERT(timer_handle != nullptr);
@@ -174,8 +174,8 @@ void Fusb302RtosHalEsp32::init_timer() {
 
     gptimer_event_callbacks_t callbacks = {
         .on_alarm = [](gptimer_handle_t, const gptimer_alarm_event_data_t*, void* arg) {
-            auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
+            auto* self = static_cast<HalEspIdf*>(arg);
+            self->thread_send_event(events::MSK_TIMER);
             return false;
         },
     };
@@ -207,8 +207,8 @@ void Fusb302RtosHalEsp32::init_timer() {
         TIMER_GROUP_0,
         TIMER_0,
         [](void* arg) {
-            auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-            self->thread_send_event(ext_tcpc::events::MSK_TIMER);
+            auto* self = static_cast<HalEspIdf*>(arg);
+            self->thread_send_event(events::MSK_TIMER);
             return false;
         },
         this,
@@ -218,7 +218,7 @@ void Fusb302RtosHalEsp32::init_timer() {
 #endif
 }
 
-void Fusb302RtosHalEsp32::init_fusb_interrupt() {
+void HalEspIdf::init_interrupt() {
     gpio_config_t io_conf = {};
     io_conf.intr_type = GPIO_INTR_NEGEDGE;
     io_conf.mode = GPIO_MODE_INPUT;
@@ -229,8 +229,8 @@ void Fusb302RtosHalEsp32::init_fusb_interrupt() {
     ESP_ERROR_CHECK(gpio_config(&io_conf));
 
     auto handler = [](void* arg) -> void {
-        auto* self = static_cast<Fusb302RtosHalEsp32*>(arg);
-        self->thread_send_event(ext_tcpc::events::MSK_PD_INTERRUPT);
+        auto* self = static_cast<HalEspIdf*>(arg);
+        self->thread_send_event(events::MSK_PD_INTERRUPT);
     };
 
     esp_err_t err = gpio_install_isr_service(0);
@@ -242,22 +242,22 @@ void Fusb302RtosHalEsp32::init_fusb_interrupt() {
     ESP_ERROR_CHECK(gpio_isr_handler_add(int_io_pin, handler, this));
 }
 
-void Fusb302RtosHalEsp32::setup() {
-    DRV_LOGI("Fusb302HalEsp32: Starting HAL");
+void HalEspIdf::setup() {
+    DRV_LOGI("HalEspIdf: Starting HAL");
     if (started) { return; }
     started = true;
 
     init_i2c();
     init_timer();
-    init_fusb_interrupt();
+    init_interrupt();
 
-    DRV_LOGI("Fusb302HalEsp32: HAL started");
+    DRV_LOGI("HalEspIdf: HAL started");
 }
 
 // This will not be actually used, object expected to be static.
-Fusb302RtosHalEsp32::~Fusb302RtosHalEsp32() {
+HalEspIdf::~HalEspIdf() {
     if (started) {
-#if _PD_HAL_USE_RTOS_TICKS
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
         xTimerDelete(timer_handle, portMAX_DELAY);
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
         ESP_ERROR_CHECK(gptimer_stop(timer_handle));
@@ -274,12 +274,12 @@ Fusb302RtosHalEsp32::~Fusb302RtosHalEsp32() {
     }
 }
 
-auto Fusb302RtosHalEsp32::get_tick_source() const -> ITimer::TickSource {
-    return ITimer::TickSource::create<Fusb302RtosHalEsp32, &Fusb302RtosHalEsp32::get_ticks>(*this);
+auto HalEspIdf::get_tick_source() const -> ITimer::TickSource {
+    return ITimer::TickSource::create<HalEspIdf, &HalEspIdf::get_ticks>(*this);
 }
 
-uint32_t Fusb302RtosHalEsp32::get_ticks() const {
-#if _PD_HAL_USE_RTOS_TICKS
+uint32_t HalEspIdf::get_ticks() const {
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
     TickType_t ticks = xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount();
     return static_cast<uint32_t>(ticks);
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
@@ -297,8 +297,8 @@ uint32_t Fusb302RtosHalEsp32::get_ticks() const {
 #endif
 }
 
-void Fusb302RtosHalEsp32::rearm(uint32_t deadline_ticks) {
-#if _PD_HAL_USE_RTOS_TICKS
+void HalEspIdf::rearm(uint32_t deadline_ticks) {
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
     TickType_t anchor_ticks = xTaskGetTickCount();
     int32_t delta = static_cast<int32_t>(
         deadline_ticks - static_cast<uint32_t>(anchor_ticks));
@@ -350,11 +350,11 @@ void Fusb302RtosHalEsp32::rearm(uint32_t deadline_ticks) {
 #endif
 
     if (static_cast<int32_t>(deadline_ticks - get_ticks()) <= 0) {
-        thread_send_event(ext_tcpc::events::MSK_TIMER);
+        thread_send_event(events::MSK_TIMER);
     }
 }
 
-bool Fusb302RtosHalEsp32::is_interrupt_active() {
+bool HalEspIdf::is_interrupt_active() {
     return gpio_get_level(int_io_pin) == 0; // active low
 }
 
@@ -362,13 +362,13 @@ bool Fusb302RtosHalEsp32::is_interrupt_active() {
 static constexpr int I2C_TIMEOUT_MS = 20;
 static_assert(pdMS_TO_TICKS(I2C_TIMEOUT_MS) > 0, "Too slow FreeRTOS tick rate, should be 1000Hz or faster");
 
-bool Fusb302RtosHalEsp32::read_block(uint8_t i2c_addr, uint8_t reg, uint8_t *data, uint32_t size) {
+bool HalEspIdf::read_block(uint8_t i2c_addr, uint8_t reg, uint8_t *data, uint32_t size) {
     if (!i2c_initialized) { return false; }
     if (!size) { return true; } // nothing to read
 
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();
     if (cmd == nullptr) {
-        DRV_LOGE("Fusb302HalEsp32: i2c_cmd_link_create failed");
+        DRV_LOGE("HalEspIdf: i2c_cmd_link_create failed");
         return false;
     }
     i2c_master_start(cmd);
@@ -383,13 +383,13 @@ bool Fusb302RtosHalEsp32::read_block(uint8_t i2c_addr, uint8_t reg, uint8_t *dat
     return ret == ESP_OK;
 }
 
-bool Fusb302RtosHalEsp32::write_block(uint8_t i2c_addr, uint8_t reg, const uint8_t *data, uint32_t size) {
+bool HalEspIdf::write_block(uint8_t i2c_addr, uint8_t reg, const uint8_t *data, uint32_t size) {
     if (!i2c_initialized) { return false; }
     if (!size) { return true; } // nothing to write
 
     i2c_cmd_handle_t cmd = i2c_cmd_link_create();
     if (cmd == nullptr) {
-        DRV_LOGE("Fusb302HalEsp32: i2c_cmd_link_create failed");
+        DRV_LOGE("HalEspIdf: i2c_cmd_link_create failed");
         return false;
     }
     i2c_master_start(cmd);
@@ -402,16 +402,16 @@ bool Fusb302RtosHalEsp32::write_block(uint8_t i2c_addr, uint8_t reg, const uint8
     return ret == ESP_OK;
 }
 
-bool Fusb302RtosHalEsp32::read_reg(uint8_t i2c_addr, uint8_t reg, uint8_t& data) {
+bool HalEspIdf::read_reg(uint8_t i2c_addr, uint8_t reg, uint8_t& data) {
     return read_block(i2c_addr, reg, &data, 1);
 }
 
-bool Fusb302RtosHalEsp32::write_reg(uint8_t i2c_addr, uint8_t reg, uint8_t data) {
+bool HalEspIdf::write_reg(uint8_t i2c_addr, uint8_t reg, uint8_t data) {
     return write_block(i2c_addr, reg, &data, 1);
 }
 
-} // namespace fusb302
+} // namespace ext_tcpc
 
 } // namespace pd
 
-#endif // USE_FUSB302_RTOS_HAL_ESP32
+#endif // PD_USE_EXT_TCPC_HAL_ESPIDF

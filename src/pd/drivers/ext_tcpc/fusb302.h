@@ -1,41 +1,41 @@
 #pragma once
 
-#include "../pd_conf.h"
+#include "../../pd_conf.h"
 
 #include <etl/atomic.h>
 
-#include "../data_objects.h"
+#include "../../data_objects.h"
 #include "fusb302_regs.h"
-#include "iexternal_tcpc_hal.h"
-#include "../idriver.h"
-#include "../utils/leapsync.h"
-#include "../timers.h"
+#include "ihal.h"
+#include "../../idriver.h"
+#include "../../utils/leapsync.h"
+#include "../../timers.h"
 
 namespace pd {
 
 class Port;
 
-namespace fusb302 {
+namespace ext_tcpc {
 
 // This class implements generic FUSB302B logic.
-class Fusb302Rtos : public IDriver {
-    static constexpr uint32_t EV_INTERRUPT = ext_tcpc::events::MSK_PD_INTERRUPT;
-    static constexpr uint32_t EV_TIMER = ext_tcpc::events::MSK_TIMER;
-    static constexpr uint32_t EV_EXIT = ext_tcpc::events::MSK_EXIT;
-    static constexpr uint32_t EV_API_CALL = ext_tcpc::events::MSK_CUSTOM1;
-    static constexpr uint32_t EV_WAKEUP = ext_tcpc::events::MSK_CUSTOM2;
+class Fusb302 : public IDriver {
+    static constexpr uint32_t EV_INTERRUPT = events::MSK_PD_INTERRUPT;
+    static constexpr uint32_t EV_TIMER = events::MSK_TIMER;
+    static constexpr uint32_t EV_EXIT = events::MSK_EXIT;
+    static constexpr uint32_t EV_API_CALL = events::MSK_CUSTOM1;
+    static constexpr uint32_t EV_WAKEUP = events::MSK_CUSTOM2;
 
 public:
-    Fusb302Rtos(Port& port, ext_tcpc::IHal& hal)
+    Fusb302(Port& port, IHal& hal)
         : port{port}, hal{hal}, tick_source{hal.get_tick_source()} {
         timers.set_tick_source(tick_source);
     };
 
     // Prohibit copy/move because callbacks reference this object.
-    Fusb302Rtos(const Fusb302Rtos&) = delete;
-    Fusb302Rtos& operator=(const Fusb302Rtos&) = delete;
-    Fusb302Rtos(Fusb302Rtos&&) = delete;
-    Fusb302Rtos& operator=(Fusb302Rtos&&) = delete;
+    Fusb302(const Fusb302&) = delete;
+    Fusb302& operator=(const Fusb302&) = delete;
+    Fusb302(Fusb302&&) = delete;
+    Fusb302& operator=(Fusb302&&) = delete;
 
     bool start() override;
     void stop() override;
@@ -118,9 +118,9 @@ protected:
     void reset_rx_state();
     bool process_rx_fifo();
 
-    uint8_t i2c_addr{ChipAddress::FUSB302B};
+    uint8_t i2c_addr{fusb302::ChipAddress::FUSB302B};
     Port& port;
-    ext_tcpc::IHal& hal;
+    IHal& hal;
     TickSource tick_source;
     etl::atomic<bool> started{false};
 
@@ -134,7 +134,7 @@ protected:
 
     class TxController {
     public:
-        explicit TxController(Fusb302Rtos& driver) : driver{driver} {}
+        explicit TxController(Fusb302& driver) : driver{driver} {}
         void on_tx_requested();
         void on_tx_sent();
         void on_tx_failed();
@@ -167,7 +167,7 @@ protected:
         bool is_line_still_quiet();
         void publish_tx_result(TCPC_TRANSMIT_STATUS status);
 
-        Fusb302Rtos& driver;
+        Fusb302& driver;
         State state{State::TX_IDLE};
     };
     TxController tx{*this};
@@ -216,6 +216,6 @@ protected:
 
 };
 
-} // namespace fusb302
+} // namespace ext_tcpc
 
 } // namespace pd

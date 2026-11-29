@@ -9,7 +9,7 @@
 #include "logger.hpp"
 #include "blinker.hpp"
 
-class Hal : public pd::fusb302::Fusb302RtosHalEsp32 {
+class Hal : public pd::ext_tcpc::HalEspIdf {
 public:
     Hal() {
         // Override task settings; IO pins can be changed here as well.
@@ -20,7 +20,7 @@ public:
 
 pd::Port port;
 Hal fusb302_hal;
-pd::fusb302::Fusb302Rtos driver(port, fusb302_hal);
+pd::ext_tcpc::Fusb302 driver(port, fusb302_hal);
 
 pd::Task task(port);
 AppDPM dpm(port);

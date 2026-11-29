@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iexternal_tcpc_hal.h"
+#include "ihal.h"
 
 #include <etl/atomic.h>
 #include <driver/gpio.h>
@@ -9,9 +9,9 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
-#define _PD_HAL_USE_RTOS_TICKS (PD_TIMER_TICK_US == 1000)
+#define _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS (PD_TIMER_TICK_US == 1000)
 
-#if _PD_HAL_USE_RTOS_TICKS
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
 #include <freertos/timers.h>
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 #include <driver/gptimer.h>
@@ -23,9 +23,9 @@
 
 namespace pd {
 
-namespace fusb302 {
+namespace ext_tcpc {
 
-class Fusb302RtosHalEsp32 : public ext_tcpc::IHal {
+class HalEspIdf : public IHal {
 public:
     bool thread_start(const etl::delegate<void()>& thread_entry) override;
     void thread_stop() override;
@@ -46,15 +46,15 @@ public:
     bool read_block(uint8_t i2c_addr, uint8_t reg, uint8_t *data, uint32_t size) override;
     bool write_block(uint8_t i2c_addr, uint8_t reg, const uint8_t *data, uint32_t size) override;
 
-    ~Fusb302RtosHalEsp32();
+    ~HalEspIdf();
 
     // Prohibit copy/move because the class has interrupt callbacks
     // and manages hardware resources.
-    Fusb302RtosHalEsp32(const Fusb302RtosHalEsp32&) = delete;
-    Fusb302RtosHalEsp32& operator=(const Fusb302RtosHalEsp32&) = delete;
-    Fusb302RtosHalEsp32(Fusb302RtosHalEsp32&&) = delete;
-    Fusb302RtosHalEsp32& operator=(Fusb302RtosHalEsp32&&) = delete;
-    Fusb302RtosHalEsp32();
+    HalEspIdf(const HalEspIdf&) = delete;
+    HalEspIdf& operator=(const HalEspIdf&) = delete;
+    HalEspIdf(HalEspIdf&&) = delete;
+    HalEspIdf& operator=(HalEspIdf&&) = delete;
+    HalEspIdf();
 
 protected:
     // Override in an inherited class if needed.
@@ -67,7 +67,7 @@ protected:
     i2c_port_t i2c_num{I2C_NUM_0};
     uint32_t i2c_freq{400000}; // 400kHz
 
-#if _PD_HAL_USE_RTOS_TICKS
+#if _PD_EXT_TCPC_HAL_ESPIDF_USE_RTOS_TICKS
     TimerHandle_t timer_handle{nullptr};
 #elif ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     gptimer_handle_t timer_handle{nullptr};
@@ -77,7 +77,7 @@ protected:
 
     uint32_t get_ticks() const;
     virtual void init_timer();
-    virtual void init_fusb_interrupt();
+    virtual void init_interrupt();
 
 private:
     etl::delegate<void()> thread_entry{};
@@ -85,6 +85,6 @@ private:
     TaskHandle_t xWaitingTaskHandle{nullptr};
 };
 
-} // namespace fusb302
+} // namespace ext_tcpc
 
 } // namespace pd

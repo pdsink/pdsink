@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-namespace pd {
+namespace pd::ext_tcpc {
 
 namespace fusb302 {
 
@@ -304,4 +304,4 @@ namespace FIFOs {
 
 } // namespace fusb302
 
-} // namespace pd
+} // namespace pd::ext_tcpc

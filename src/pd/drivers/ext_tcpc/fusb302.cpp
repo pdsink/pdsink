@@ -1,17 +1,19 @@
-#include "../pd_conf.h"
+#include "../../pd_conf.h"
 
-#if defined(USE_FUSB302_RTOS)
+#if defined(PD_USE_EXT_TCPC_FUSB302)
 
 #include <etl/vector.h>
 
-#include "fusb302_rtos.h"
-#include "../messages.h"
-#include "../pd_log.h"
-#include "../port.h"
+#include "fusb302.h"
+#include "../../messages.h"
+#include "../../pd_log.h"
+#include "../../port.h"
 
 namespace pd {
 
-namespace fusb302 {
+namespace ext_tcpc {
+
+using namespace fusb302;
 
 // Keep argument packing in one shared call instead of every error branch.
 static void log_driver_error(
@@ -68,7 +70,7 @@ namespace TX_TKN {
     static constexpr uint8_t TX_OFF = 0xFE;
 }
 
-bool Fusb302Rtos::fusb_setup() {
+bool Fusb302::fusb_setup() {
     DRV_LOGI("FUSB302 setup starting...");
 
     // Reset chip
@@ -119,7 +121,7 @@ bool Fusb302Rtos::fusb_setup() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_global_interrupts(bool enable) {
+bool Fusb302::fusb_set_global_interrupts(bool enable) {
     Control0 ctl0;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Control0::reg, ctl0.raw_value));
     ctl0.INT_MASK = enable ? 0 : 1;
@@ -127,7 +129,7 @@ bool Fusb302Rtos::fusb_set_global_interrupts(bool enable) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_rxtx_interrupts(bool enable) {
+bool Fusb302::fusb_set_rxtx_interrupts(bool enable) {
     DRV_LOGI("Set RX/TX interrupts {}", enable ? "ON" : "OFF");
     //
     // NOTE: Use I_BC_LVL interrupts sparingly because there are many false
@@ -151,7 +153,7 @@ bool Fusb302Rtos::fusb_set_rxtx_interrupts(bool enable) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_activity_interrupt(bool enable) {
+bool Fusb302::fusb_set_activity_interrupt(bool enable) {
     Mask1 mask;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Mask1::reg, mask.raw_value));
     mask.M_ACTIVITY = enable ? 0 : 1;
@@ -159,7 +161,7 @@ bool Fusb302Rtos::fusb_set_activity_interrupt(bool enable) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_auto_goodcrc(bool enable) {
+bool Fusb302::fusb_set_auto_goodcrc(bool enable) {
     DRV_LOGI("Set auto good crc {}", enable ? "ON" : "OFF");
     Switches1 sw1;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Switches1::reg, sw1.raw_value));
@@ -168,7 +170,7 @@ bool Fusb302Rtos::fusb_set_auto_goodcrc(bool enable) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_tx_auto_retries(uint8_t count) {
+bool Fusb302::fusb_set_tx_auto_retries(uint8_t count) {
     DRV_LOGI("Set TX auto retries  to {}", count);
     Control3 ctl3;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Control3::reg, ctl3.raw_value));
@@ -179,7 +181,7 @@ bool Fusb302Rtos::fusb_set_tx_auto_retries(uint8_t count) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_flush_rx_fifo() {
+bool Fusb302::fusb_flush_rx_fifo() {
     Control1 ctrl1{0};
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Control1::reg, ctrl1.raw_value));
     ctrl1.RX_FLUSH = 1;
@@ -187,7 +189,7 @@ bool Fusb302Rtos::fusb_flush_rx_fifo() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_flush_tx_fifo() {
+bool Fusb302::fusb_flush_tx_fifo() {
     Control0 ctrl0{0};
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Control0::reg, ctrl0.raw_value));
     ctrl0.TX_FLUSH = 1;
@@ -195,7 +197,7 @@ bool Fusb302Rtos::fusb_flush_tx_fifo() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_pd_reset() {
+bool Fusb302::fusb_pd_reset() {
     DRV_LOGI("PD reset");
     Reset rst{0};
     rst.PD_RESET = 1;
@@ -203,7 +205,7 @@ bool Fusb302Rtos::fusb_pd_reset() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_polarity(TCPC_POLARITY polarity) {
+bool Fusb302::fusb_set_polarity(TCPC_POLARITY polarity) {
     DRV_LOGI("Set polarity to {}",
         polarity == TCPC_POLARITY::CC1 ? "CC1" :
         (polarity == TCPC_POLARITY::CC2 ? "CC2" : "NONE"));
@@ -252,7 +254,7 @@ bool Fusb302Rtos::fusb_set_polarity(TCPC_POLARITY polarity) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_start_toggling() {
+bool Fusb302::fusb_start_toggling() {
     DRV_LOGI("Start Sink-only CC toggling");
 
     // Reset CC selection before restarting toggling.
@@ -293,7 +295,7 @@ bool Fusb302Rtos::fusb_start_toggling() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_handle_togdone() {
+bool Fusb302::fusb_handle_togdone() {
     Status1a status1a;
     DRV_RET_FALSE_ON_ERROR(hal.read_reg(i2c_addr, Status1a::reg, status1a.raw_value));
 
@@ -320,7 +322,7 @@ bool Fusb302Rtos::fusb_handle_togdone() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_rx_enable(bool enable) {
+bool Fusb302::fusb_set_rx_enable(bool enable) {
     DRV_LOGI("Set RX enable {}", enable ? "ON" : "OFF");
 
     if (!enable) {
@@ -343,7 +345,7 @@ bool Fusb302Rtos::fusb_set_rx_enable(bool enable) {
     return true;
 }
 
-bool Fusb302Rtos::fusb_tx_pkt_load(PD_CHUNK& chunk) {
+bool Fusb302::fusb_tx_pkt_load(PD_CHUNK& chunk) {
     DRV_RET_FALSE_ON_ERROR(fusb_flush_tx_fifo());
 
     DRV_LOGI("TX prepare");
@@ -411,7 +413,7 @@ bool Fusb302Rtos::fusb_tx_pkt_load(PD_CHUNK& chunk) {
 }
 
 // Read one packet into rx_buffer. The caller ensures the FIFO is not empty.
-bool Fusb302Rtos::fusb_rx_fifo_fetch_pkt() {
+bool Fusb302::fusb_rx_fifo_fetch_pkt() {
     ETL_MAYBE_UNUSED uint8_t sop;
     uint8_t hdr[2];
     ETL_MAYBE_UNUSED uint8_t crc_junk[4];
@@ -442,7 +444,7 @@ bool Fusb302Rtos::fusb_rx_fifo_fetch_pkt() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_hr_send() {
+bool Fusb302::fusb_hr_send() {
     DRV_LOGI("Send hard reset");
 
     Control3 ctrl3;
@@ -453,7 +455,7 @@ bool Fusb302Rtos::fusb_hr_send() {
     return true;
 }
 
-bool Fusb302Rtos::fusb_set_bist(TCPC_BIST_MODE mode) {
+bool Fusb302::fusb_set_bist(TCPC_BIST_MODE mode) {
     DRV_LOGI("Set BIST mode to {}",
         mode == TCPC_BIST_MODE::Off ? "Off" :
         (mode == TCPC_BIST_MODE::Carrier ? "Carrier" :
@@ -492,7 +494,7 @@ bool Fusb302Rtos::fusb_set_bist(TCPC_BIST_MODE mode) {
     return true;
 }
 
-bool Fusb302Rtos::hr_cleanup() {
+bool Fusb302::hr_cleanup() {
     // Clean up internal states after a hard reset is received or sent.
     DRV_LOG_ON_ERROR(tx.reset());
     reset_rx_state();
@@ -500,14 +502,14 @@ bool Fusb302Rtos::hr_cleanup() {
     return true;
 }
 
-void Fusb302Rtos::reset_rx_state() {
+void Fusb302::reset_rx_state() {
     rx_buffer_has_pkt.store(false);
     rx_fifo_may_have_pkt.store(false);
     rx_msg_id_stored = -1;
     rx_fetch_pending.store(false);
 }
 
-bool Fusb302Rtos::process_rx_fifo() {
+bool Fusb302::process_rx_fifo() {
     const bool had_pkt = rx_buffer_has_pkt.load();
     bool fifo_read_ok = true;
 
@@ -568,7 +570,7 @@ bool Fusb302Rtos::process_rx_fifo() {
     return fifo_read_ok;
 }
 
-void Fusb302Rtos::handle_interrupt() {
+void Fusb302::handle_interrupt() {
     if (!hal.is_interrupt_active()) { return; }
 
     DRV_LOGD("Handle PD interrupt");
@@ -655,7 +657,7 @@ void Fusb302Rtos::handle_interrupt() {
     }
 }
 
-void Fusb302Rtos::rearm(uint32_t deadline_ticks) {
+void Fusb302::rearm(uint32_t deadline_ticks) {
     // No notification is needed with synchronous PD processing in this task.
     // Splitting PD processing across tasks or calling the PD loop from another
     // context is currently considered a design error and is not supported.
@@ -663,7 +665,7 @@ void Fusb302Rtos::rearm(uint32_t deadline_ticks) {
     timers.start_with_deadline(DriverTimer::PD_CORE_TIMERS, deadline_ticks);
 }
 
-void Fusb302Rtos::handle_tcpc_calls() {
+void Fusb302::handle_tcpc_calls() {
 
     TCPC_POLARITY _polarity{};
     if (sync_set_polarity.get_job(_polarity)) {
@@ -739,7 +741,7 @@ void Fusb302Rtos::handle_tcpc_calls() {
     }
 }
 
-void Fusb302Rtos::task() {
+void Fusb302::task() {
     uint32_t event_mask{0};
 
     while (true) {
@@ -779,7 +781,7 @@ void Fusb302Rtos::task() {
             event_mask = hal.thread_wait_event(true);
             if (!event_mask) { break; }
 
-            DRV_LOGI("Fusb302Rtos task: New event detected, repeat processing...");
+            DRV_LOGI("Fusb302 task: New event detected, repeat processing...");
         }
 
         if (event_mask & EV_EXIT) { break; }
@@ -817,16 +819,16 @@ void Fusb302Rtos::task() {
     started.store(false);
 }
 
-bool Fusb302Rtos::start() {
+bool Fusb302::start() {
     if (started.load()) { return true; }
 
     hal.setup();
     if (!fusb_setup()) { return false; }
 
     if (!hal.thread_start(
-        etl::delegate<void()>::create<Fusb302Rtos, &Fusb302Rtos::task>(*this)
+        etl::delegate<void()>::create<Fusb302, &Fusb302::task>(*this)
     )) {
-        DRV_LOGE("Failed to create Fusb302Rtos task");
+        DRV_LOGE("Failed to create Fusb302 task");
         return false;
     }
 
@@ -841,7 +843,7 @@ bool Fusb302Rtos::start() {
     return true;
 }
 
-void Fusb302Rtos::stop() {
+void Fusb302::stop() {
     if (!started.load()) { return; }
 
     hal.thread_stop();
@@ -851,7 +853,7 @@ void Fusb302Rtos::stop() {
 // TCPC API methods.
 //
 
-void Fusb302Rtos::req_fetch_cc(TCPC_CC_REQ selector) {
+void Fusb302::req_fetch_cc(TCPC_CC_REQ selector) {
     if (selector != TCPC_CC_REQ::ACTIVE_CC) {
         DRV_LOGE("Unsupported CC selector: {}", static_cast<int>(selector));
         // Complete unsupported requests without changing the CC cache.
@@ -864,7 +866,7 @@ void Fusb302Rtos::req_fetch_cc(TCPC_CC_REQ selector) {
     hal.thread_send_event(EV_API_CALL);
 }
 
-auto Fusb302Rtos::get_cc(TCPC_CC_GET selector) const -> TCPC_CC_LEVEL::Type {
+auto Fusb302::get_cc(TCPC_CC_GET selector) const -> TCPC_CC_LEVEL::Type {
     switch (selector) {
         case TCPC_CC_GET::CC1:
             return cc1_value.load();
@@ -889,14 +891,14 @@ auto Fusb302Rtos::get_cc(TCPC_CC_GET selector) const -> TCPC_CC_LEVEL::Type {
     return TCPC_CC_LEVEL::NONE;
 }
 
-void Fusb302Rtos::req_transmit() {
+void Fusb302::req_transmit() {
     port.tcpc_tx_status.store(TCPC_TRANSMIT_STATUS::UNSET);
     enqueued_tx_chunk = port.tx_chunk;
     port.tcpc_tx_status.store(TCPC_TRANSMIT_STATUS::ENQUEUED);
     hal.thread_send_event(EV_API_CALL);
 }
 
-bool Fusb302Rtos::check_vbus(TCPC_VBUS_LEVEL level) {
+bool Fusb302::check_vbus(TCPC_VBUS_LEVEL level) {
     switch (level) {
         case TCPC_VBUS_LEVEL::PRESENT:
             return vbus_ok.load();
@@ -911,7 +913,7 @@ bool Fusb302Rtos::check_vbus(TCPC_VBUS_LEVEL level) {
     return false;
 }
 
-auto Fusb302Rtos::fetch_rx() -> FETCH_RX_STATUS {
+auto Fusb302::fetch_rx() -> FETCH_RX_STATUS {
     if (rx_buffer_has_pkt.load()) { return FETCH_RX_STATUS::READY; }
     if (rx_fetch_pending.load()) { return FETCH_RX_STATUS::IN_PROGRESS; }
     // RX IRQs publish new packets; fetch requests drain packets left in the FIFO.
@@ -923,14 +925,14 @@ auto Fusb302Rtos::fetch_rx() -> FETCH_RX_STATUS {
     return FETCH_RX_STATUS::IN_PROGRESS;
 }
 
-bool Fusb302Rtos::get_rx() {
+bool Fusb302::get_rx() {
     if (!rx_buffer_has_pkt.load()) { return false; }
     port.rx_chunk = rx_buffer;
     rx_buffer_has_pkt.store(false);
     return true;
 }
 
-void Fusb302Rtos::TxController::on_tx_requested() {
+void Fusb302::TxController::on_tx_requested() {
     if (state != State::TX_IDLE) {
         // Safety guard. This should never happen.
         DRV_LOG_ON_ERROR(reset());
@@ -945,7 +947,7 @@ void Fusb302Rtos::TxController::on_tx_requested() {
     }
 }
 
-void Fusb302Rtos::TxController::on_tx_sent() {
+void Fusb302::TxController::on_tx_sent() {
     if (state != State::TX_ACTIVE) { return; }
 
     DRV_LOGI("IRQ: tx completed");
@@ -953,13 +955,13 @@ void Fusb302Rtos::TxController::on_tx_sent() {
     publish_tx_result(TCPC_TRANSMIT_STATUS::SUCCEEDED);
 }
 
-void Fusb302Rtos::TxController::on_tx_failed() {
+void Fusb302::TxController::on_tx_failed() {
     if (state != State::TX_ACTIVE) { return; }
 
     DRV_LOG_ON_ERROR(go(State::TX_FAILURE_PENDING));
 }
 
-void Fusb302Rtos::TxController::on_rx_pkt_new() {
+void Fusb302::TxController::on_rx_pkt_new() {
     // With software retries, PRL retains duplicate/Ping and discard decisions.
     const bool is_tx_pending = state == State::TX_WAIT_LINE_QUIET || state == State::TX_ACTIVE;
 
@@ -969,7 +971,7 @@ void Fusb302Rtos::TxController::on_rx_pkt_new() {
     }
 }
 
-void Fusb302Rtos::TxController::on_activity(bool active) {
+void Fusb302::TxController::on_activity(bool active) {
     if (!is_awaiting_quiet()) { return; }
 
     if (active) {
@@ -979,7 +981,7 @@ void Fusb302Rtos::TxController::on_activity(bool active) {
     }
 }
 
-void Fusb302Rtos::TxController::on_timer_expired() {
+void Fusb302::TxController::on_timer_expired() {
     if (!is_awaiting_quiet()) { return; }
     if (!driver.rx_enabled) { return; }
 
@@ -1010,11 +1012,11 @@ void Fusb302Rtos::TxController::on_timer_expired() {
     }
 }
 
-bool Fusb302Rtos::TxController::reset() {
+bool Fusb302::TxController::reset() {
     return go(State::TX_IDLE);
 }
 
-bool Fusb302Rtos::TxController::go(State next) {
+bool Fusb302::TxController::go(State next) {
     // Self-transitions are not used; skip them to avoid restarting state actions.
     if (next == state) {
         return true;
@@ -1041,10 +1043,10 @@ bool Fusb302Rtos::TxController::go(State next) {
     return exit_ok && enter_ok;
 }
 
-bool Fusb302Rtos::TxController::on_enter_TX_IDLE() { return nop(); }
-bool Fusb302Rtos::TxController::on_exit_TX_IDLE() { return nop(); }
+bool Fusb302::TxController::on_enter_TX_IDLE() { return nop(); }
+bool Fusb302::TxController::on_exit_TX_IDLE() { return nop(); }
 
-bool Fusb302Rtos::TxController::on_enter_TX_WAIT_LINE_QUIET() {
+bool Fusb302::TxController::on_enter_TX_WAIT_LINE_QUIET() {
     DRV_RET_FALSE_ON_ERROR(driver.fusb_set_activity_interrupt(true));
     Status0 status0;
     DRV_RET_FALSE_ON_ERROR(driver.hal.read_reg(driver.i2c_addr, Status0::reg, status0.raw_value));
@@ -1057,26 +1059,26 @@ bool Fusb302Rtos::TxController::on_enter_TX_WAIT_LINE_QUIET() {
     return true;
 }
 
-bool Fusb302Rtos::TxController::on_exit_TX_WAIT_LINE_QUIET() {
+bool Fusb302::TxController::on_exit_TX_WAIT_LINE_QUIET() {
     driver.timers.stop(LINE_QUIET_TIME);
     // Masked before TXON, so our own TX does not raise ACTIVITY.
     return driver.fusb_set_activity_interrupt(false);
 }
 
 // TXON is written by the caller, so a write failure can switch state normally.
-bool Fusb302Rtos::TxController::on_enter_TX_ACTIVE() { return nop(); }
-bool Fusb302Rtos::TxController::on_exit_TX_ACTIVE() { return driver.fusb_flush_tx_fifo(); }
+bool Fusb302::TxController::on_enter_TX_ACTIVE() { return nop(); }
+bool Fusb302::TxController::on_exit_TX_ACTIVE() { return driver.fusb_flush_tx_fifo(); }
 
-bool Fusb302Rtos::TxController::on_enter_TX_FAILURE_PENDING() {
+bool Fusb302::TxController::on_enter_TX_FAILURE_PENDING() {
     return on_enter_TX_WAIT_LINE_QUIET();
 }
 
-bool Fusb302Rtos::TxController::on_exit_TX_FAILURE_PENDING() {
+bool Fusb302::TxController::on_exit_TX_FAILURE_PENDING() {
     driver.timers.stop(LINE_QUIET_TIME);
     return driver.fusb_set_activity_interrupt(false);
 }
 
-bool Fusb302Rtos::TxController::is_line_still_quiet() {
+bool Fusb302::TxController::is_line_still_quiet() {
     Status0 status0;
     DRV_RET_FALSE_ON_ERROR(driver.hal.read_reg(driver.i2c_addr, Status0::reg, status0.raw_value));
     if (status0.ACTIVITY) {
@@ -1092,7 +1094,7 @@ bool Fusb302Rtos::TxController::is_line_still_quiet() {
     return true;
 }
 
-void Fusb302Rtos::TxController::publish_tx_result(TCPC_TRANSMIT_STATUS status) {
+void Fusb302::TxController::publish_tx_result(TCPC_TRANSMIT_STATUS status) {
     // Ensure transmit was not invoked again; otherwise our info is outdated
     // and should be discarded.
     auto expected = TCPC_TRANSMIT_STATUS::SENDING;
@@ -1104,8 +1106,8 @@ void Fusb302Rtos::TxController::publish_tx_result(TCPC_TRANSMIT_STATUS status) {
     }
 }
 
-} // namespace fusb302
+} // namespace ext_tcpc
 
 } // namespace pd
 
-#endif // USE_FUSB302_RTOS
+#endif // PD_USE_EXT_TCPC_FUSB302

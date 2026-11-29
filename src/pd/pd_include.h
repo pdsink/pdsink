@@ -17,10 +17,10 @@
 // Built-in drivers, if enabled by user.
 //
 
-#ifdef USE_FUSB302_RTOS
-#include "drivers/fusb302_rtos.h"
-#endif // USE_FUSB302_RTOS
+#ifdef PD_USE_EXT_TCPC_FUSB302
+#include "drivers/ext_tcpc/fusb302.h"
+#endif // PD_USE_EXT_TCPC_FUSB302
 
-#ifdef USE_FUSB302_RTOS_HAL_ESP32
-#include "drivers/fusb302_rtos_hal_esp32.h"
-#endif // USE_FUSB302_RTOS_HAL_ESP32
+#ifdef PD_USE_EXT_TCPC_HAL_ESPIDF
+#include "drivers/ext_tcpc/hal_espidf.h"
+#endif // PD_USE_EXT_TCPC_HAL_ESPIDF
