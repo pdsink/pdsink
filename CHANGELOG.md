@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-01
 
 - Added start/stop control through `Port`; the driver can now be selected
   at runtime.
